@@ -37,6 +37,8 @@ const STORE_NAME = "templates";
 const EMPTY: ChoreoShowTemplate[] = [];
 let cache: ChoreoShowTemplate[] | null = null;
 let loaded = false;
+/** False once IndexedDB could not be opened; templates are session-only. */
+let persistenceAvailable = true;
 const listeners = new Set<() => void>();
 
 function notify() {
@@ -65,6 +67,21 @@ export function getChoreoTemplateSnapshot(): ChoreoShowTemplate[] {
 
 export function choreoTemplateStorageMode(): "indexeddb" | "memory" {
   return typeof indexedDB === "undefined" ? "memory" : "indexeddb";
+}
+
+/**
+ * Whether saved templates are actually reaching the database. When false the
+ * editor still works, but templates last for this browser session only.
+ */
+export function choreoTemplatePersistenceAvailable(): boolean {
+  return persistenceAvailable;
+}
+
+function rollback(previous: ChoreoShowTemplate[], action: string, error: unknown): Error {
+  cache = previous;
+  notify();
+  const detail = error instanceof Error ? error.message : "browser storage is unavailable";
+  return new Error(`Could not ${action} the show template: ${detail}`);
 }
 
 function openDatabase(): Promise<IDBDatabase | null> {
@@ -146,8 +163,9 @@ async function ensureLoaded(): Promise<ChoreoShowTemplate[]> {
       cache = cache ?? [];
     }
     db.close();
-  } else if (!cache) {
-    cache = [];
+  } else {
+    persistenceAvailable = false;
+    if (!cache) cache = [];
   }
   loaded = true;
   notify();
@@ -169,15 +187,20 @@ export async function createChoreoTemplate(input: NewChoreoShowTemplate): Promis
     createdAt: now,
     updatedAt: now,
   };
+  const previous = templates;
   cache = sortTemplates([created, ...templates]);
   notify();
   const db = await openDatabase();
-  if (db) {
-    try {
-      await writeTemplates(db, [created]);
-    } finally {
-      db.close();
-    }
+  if (!db) {
+    persistenceAvailable = false;
+    return created;
+  }
+  try {
+    await writeTemplates(db, [created]);
+  } catch (error) {
+    throw rollback(previous, "save", error);
+  } finally {
+    db.close();
   }
   return created;
 }
@@ -208,15 +231,20 @@ export async function updateChoreoTemplate(
     ...(patch.loop !== undefined ? { loop: patch.loop } : {}),
     updatedAt: Date.now(),
   };
+  const previous = templates;
   cache = sortTemplates(templates.map((template) => (template.id === id ? updated : template)));
   notify();
   const db = await openDatabase();
-  if (db) {
-    try {
-      await writeTemplates(db, [updated]);
-    } finally {
-      db.close();
-    }
+  if (!db) {
+    persistenceAvailable = false;
+    return updated;
+  }
+  try {
+    await writeTemplates(db, [updated]);
+  } catch (error) {
+    throw rollback(previous, "update", error);
+  } finally {
+    db.close();
   }
   return updated;
 }
@@ -224,15 +252,20 @@ export async function updateChoreoTemplate(
 /** Remove an editable template. */
 export async function removeChoreoTemplate(id: string): Promise<void> {
   const templates = await ensureLoaded();
+  const previous = templates;
   cache = templates.filter((template) => template.id !== id);
   notify();
   const db = await openDatabase();
-  if (db) {
-    try {
-      await deleteFromDb(db, [id]);
-    } finally {
-      db.close();
-    }
+  if (!db) {
+    persistenceAvailable = false;
+    return;
+  }
+  try {
+    await deleteFromDb(db, [id]);
+  } catch (error) {
+    throw rollback(previous, "delete", error);
+  } finally {
+    db.close();
   }
 }
 

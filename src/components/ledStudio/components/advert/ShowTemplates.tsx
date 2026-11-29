@@ -57,9 +57,12 @@ export function ShowTemplates({ show }: { show: ChoreographyEngine }) {
     if (!name.trim() || busy) return;
     setBusy(true);
     try {
-      if (form?.mode === 'edit') await show.renameTemplate(form.id, name, description);
-      else await show.saveTemplate(name, description);
-      closeForm();
+      const saved =
+        form?.mode === 'edit'
+          ? await show.renameTemplate(form.id, name, description)
+          : await show.saveTemplate(name, description);
+      // Keep the form (and the typed name) when storage rejected the write.
+      if (saved) closeForm();
     } finally {
       setBusy(false);
     }
@@ -70,8 +73,9 @@ export function ShowTemplates({ show }: { show: ChoreographyEngine }) {
       setDeleteId(id);
       return;
     }
-    setDeleteId(null);
-    await show.deleteTemplate(id);
+    const removed = await show.deleteTemplate(id);
+    // Leave the confirmation armed only while the write is retryable.
+    if (removed) setDeleteId(null);
   };
 
   return (

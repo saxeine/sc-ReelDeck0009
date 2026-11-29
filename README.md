@@ -9,7 +9,7 @@ npm ci
 npm run dev
 ```
 
-For a production build, run `npm run build`. Vite produces a self-contained `dist/index.html`. Run `npm test` for the animation, studio geometry, font-loading, handoff, PSD regression tests, and IBC customiser tests, and `npx tsc --noEmit` for type checking.
+For a production build, run `npm run build`. Vite produces a self-contained `dist/index.html`. Run `npm test` for the animation, studio geometry, font-loading, handoff, PSD regression tests, and IBC customiser tests, and `npm run lint` (`tsc --noEmit`) for type checking.
 
 ## IBC system customiser
 
@@ -18,6 +18,10 @@ Right-click any application element to open the movable **IBC** editor. Its **St
 ## Asset provider library
 
 The **Library** tab (shortcut `4`) is the editable asset holding area backed by a browser database (IndexedDB), so its contents survive reloads. Images can be added directly, saved from the **Slice studio** ("Save blocks to library"), or sent from **Zoom Studio** ("To library"); each asset can be renamed, tagged, favourited, and deleted. The library feeds both the **sequencer** ("+ Library" in the AdShop Sequencer's saved sources) and the **choreographer** ("Add from library" in the LED Studio's advert pool, or in a scene's **Advert cast** to pick images straight into that scene), which in turn drive the front page display and hand content back to ReelDeck; library selections can also be added to the ReelDeck board directly with "Add to board".
+
+Every library and show-template write is checked: if the browser database rejects a change, the in-memory list is rolled back to its previous state, the operation rejects, and the UI shows the reason instead of silently dropping the edit. When the database cannot be opened at all, a banner marks the library as session-only. Saving, overwriting, renaming, and deleting show templates report their own errors, and a failed save keeps the template form open with the typed name.
+
+Imported choreography shows (`gridline.choreography/v2`) are validated before they reach the wall: malformed JSON, unknown schemas, empty or over-long cue lists, non-finite numbers, and unknown motion/formation/transition values are rejected or defaulted, and asset URLs with unsafe schemes (`javascript:`, `vbscript:`, `file:`) or non-image `data:` payloads are dropped. A runtime error anywhere in the studio render tree is caught by an error boundary that offers a reload instead of a blank page.
 
 ## The AdShop display
 

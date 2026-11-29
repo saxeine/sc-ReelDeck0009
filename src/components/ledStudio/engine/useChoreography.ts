@@ -74,10 +74,25 @@ export function useChoreography({ pool, cols, notify }: ChoreographyOptions) {
   const templates = useChoreoTemplates();
   const [activeTemplateId, setActiveTemplateId] = useState('');
   const activeTemplate = templates.find((template) => template.id === activeTemplateId) ?? null;
-  const templateDirty = activeTemplate
-    ? showSignature(cues, bpmState, timeScale, loop) !==
-      showSignature(activeTemplate.cues, activeTemplate.bpm, activeTemplate.timeScale, activeTemplate.loop)
-    : false;
+  // Fingerprints are memoised: they serialise the whole show and this hook
+  // re-renders on every playback tick.
+  const showStateSignature = useMemo(
+    () => showSignature(cues, bpmState, timeScale, loop),
+    [cues, bpmState, timeScale, loop]
+  );
+  const activeTemplateSignature = useMemo(
+    () =>
+      activeTemplate
+        ? showSignature(
+            activeTemplate.cues,
+            activeTemplate.bpm,
+            activeTemplate.timeScale,
+            activeTemplate.loop
+          )
+        : '',
+    [activeTemplate]
+  );
+  const templateDirty = Boolean(activeTemplate) && showStateSignature !== activeTemplateSignature;
   const selectedCue = cues.find((cue) => cue.id === selectedCueId) ?? cues[0] ?? null;
   const currentCue = cues[cueIndex] ?? cues[0] ?? null;
   const canRun = cues.length > 0 && cues.some((cue) => cue.assetUrls.some(Boolean));
@@ -426,14 +441,19 @@ export function useChoreography({ pool, cols, notify }: ChoreographyOptions) {
         notify('Name the template first', 'error');
         return null;
       }
-      const created = await createChoreoTemplate({
-        name: uniqueTemplateName(trimmed),
-        description,
-        ...snapshotShow(),
-      });
-      setActiveTemplateId(created.id);
-      notify(`Saved “${created.name}” — ${created.cues.length} scenes`, 'success');
-      return created;
+      try {
+        const created = await createChoreoTemplate({
+          name: uniqueTemplateName(trimmed),
+          description,
+          ...snapshotShow(),
+        });
+        setActiveTemplateId(created.id);
+        notify(`Saved “${created.name}” — ${created.cues.length} scenes`, 'success');
+        return created;
+      } catch (error) {
+        notify(error instanceof Error ? error.message : 'Could not save the show template', 'error');
+        return null;
+      }
     },
     [uniqueTemplateName, snapshotShow, notify]
   );
@@ -441,22 +461,35 @@ export function useChoreography({ pool, cols, notify }: ChoreographyOptions) {
   /** Replace a saved template's program with the current show. */
   const overwriteTemplate = useCallback(
     async (id: string) => {
-      const updated = await updateChoreoTemplate(id, snapshotShow());
-      if (!updated) {
-        notify('That template no longer exists', 'error');
-        return;
+      try {
+        const updated = await updateChoreoTemplate(id, snapshotShow());
+        if (!updated) {
+          notify('That template no longer exists', 'error');
+          return;
+        }
+        setActiveTemplateId(updated.id);
+        notify(`“${updated.name}” saved with the current show`, 'success');
+      } catch (error) {
+        notify(error instanceof Error ? error.message : 'Could not update the show template', 'error');
       }
-      setActiveTemplateId(updated.id);
-      notify(`“${updated.name}” saved with the current show`, 'success');
     },
     [snapshotShow, notify]
   );
 
   const renameTemplate = useCallback(
     async (id: string, name: string, description: string) => {
-      const updated = await updateChoreoTemplate(id, { name, description });
-      if (!updated) return;
-      notify(`Template renamed to “${updated.name}”`, 'success');
+      try {
+        const updated = await updateChoreoTemplate(id, { name, description });
+        if (!updated) {
+          notify('That template no longer exists', 'error');
+          return false;
+        }
+        notify(`Template renamed to “${updated.name}”`, 'success');
+        return true;
+      } catch (error) {
+        notify(error instanceof Error ? error.message : 'Could not rename the show template', 'error');
+        return false;
+      }
     },
     [notify]
   );
@@ -464,9 +497,15 @@ export function useChoreography({ pool, cols, notify }: ChoreographyOptions) {
   const deleteTemplate = useCallback(
     async (id: string) => {
       const target = templates.find((template) => template.id === id);
-      await removeChoreoTemplate(id);
+      try {
+        await removeChoreoTemplate(id);
+      } catch (error) {
+        notify(error instanceof Error ? error.message : 'Could not delete the show template', 'error');
+        return false;
+      }
       if (activeTemplateId === id) setActiveTemplateId('');
       notify(target ? `“${target.name}” removed from My templates` : 'Template removed', 'info');
+      return true;
     },
     [templates, activeTemplateId, notify]
   );
@@ -497,19 +536,23 @@ export function useChoreography({ pool, cols, notify }: ChoreographyOptions) {
         timeScale: preset.timeScale ?? 0.65,
         loop: preset.loop ?? true,
       });
-      const created = await createChoreoTemplate({
-        name: uniqueTemplateName(`${preset.name} copy`),
-        description: preset.description,
-        cues,
-        bpm: preset.bpm ?? 120,
-        timeScale: preset.timeScale ?? 0.65,
-        loop: preset.loop ?? true,
-      });
-      setActiveTemplateId(created.id);
-      notify(
-        `“${preset.name}” copied — swap images and behaviours, then Save changes`,
-        'success'
-      );
+      try {
+        const created = await createChoreoTemplate({
+          name: uniqueTemplateName(`${preset.name} copy`),
+          description: preset.description,
+          cues,
+          bpm: preset.bpm ?? 120,
+          timeScale: preset.timeScale ?? 0.65,
+          loop: preset.loop ?? true,
+        });
+        setActiveTemplateId(created.id);
+        notify(
+          `“${preset.name}” copied — swap images and behaviours, then Save changes`,
+          'success'
+        );
+      } catch (error) {
+        notify(error instanceof Error ? error.message : 'Could not copy the show template', 'error');
+      }
     },
     [presets, applyProgram, uniqueTemplateName, notify]
   );

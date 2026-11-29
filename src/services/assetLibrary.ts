@@ -38,6 +38,8 @@ const STORE_NAME = "assets";
 const EMPTY: LibraryAsset[] = [];
 let cache: LibraryAsset[] | null = null;
 let loaded = false;
+/** False once IndexedDB could not be opened; the library is session-only. */
+let persistenceAvailable = true;
 const listeners = new Set<() => void>();
 
 function notify() {
@@ -66,6 +68,21 @@ export function getLibrarySnapshot(): LibraryAsset[] {
 
 export function libraryStorageMode(): "indexeddb" | "memory" {
   return typeof indexedDB === "undefined" ? "memory" : "indexeddb";
+}
+
+/**
+ * Whether writes are actually reaching the database. When false the library
+ * still works, but its contents last for this browser session only.
+ */
+export function libraryPersistenceAvailable(): boolean {
+  return persistenceAvailable;
+}
+
+function rollback(previous: LibraryAsset[], action: string, error: unknown): Error {
+  cache = previous;
+  notify();
+  const detail = error instanceof Error ? error.message : "browser storage is unavailable";
+  return new Error(`Could not ${action} the asset library: ${detail}`);
 }
 
 function openDatabase(): Promise<IDBDatabase | null> {
@@ -132,8 +149,9 @@ async function ensureLoaded(): Promise<LibraryAsset[]> {
       cache = cache ?? [];
     }
     db.close();
-  } else if (!cache) {
-    cache = [];
+  } else {
+    persistenceAvailable = false;
+    if (!cache) cache = [];
   }
   loaded = true;
   notify();
@@ -161,15 +179,20 @@ export async function addLibraryAssets(items: NewLibraryAsset[]): Promise<Librar
     updatedAt: now + index,
     src: item.src,
   }));
+  const previous = assets;
   cache = sortAssets([...created, ...assets]);
   notify();
   const db = await openDatabase();
-  if (db) {
-    try {
-      await writeAssets(db, created);
-    } finally {
-      db.close();
-    }
+  if (!db) {
+    persistenceAvailable = false;
+    return created;
+  }
+  try {
+    await writeAssets(db, created);
+  } catch (error) {
+    throw rollback(previous, "save artwork in", error);
+  } finally {
+    db.close();
   }
   return created;
 }
@@ -189,15 +212,20 @@ export async function updateLibraryAsset(
     tags: patch.tags !== undefined ? [...patch.tags] : existing.tags,
     updatedAt: Date.now(),
   };
+  const previous = assets;
   cache = sortAssets(assets.map((asset) => (asset.id === id ? updated : asset)));
   notify();
   const db = await openDatabase();
-  if (db) {
-    try {
-      await writeAssets(db, [updated]);
-    } finally {
-      db.close();
-    }
+  if (!db) {
+    persistenceAvailable = false;
+    return;
+  }
+  try {
+    await writeAssets(db, [updated]);
+  } catch (error) {
+    throw rollback(previous, "update artwork in", error);
+  } finally {
+    db.close();
   }
 }
 
@@ -205,15 +233,20 @@ export async function updateLibraryAsset(
 export async function removeLibraryAssets(ids: string[]): Promise<void> {
   const assets = await ensureLoaded();
   const doomed = new Set(ids);
+  const previous = assets;
   cache = assets.filter((asset) => !doomed.has(asset.id));
   notify();
   const db = await openDatabase();
-  if (db) {
-    try {
-      await deleteFromDb(db, ids);
-    } finally {
-      db.close();
-    }
+  if (!db) {
+    persistenceAvailable = false;
+    return;
+  }
+  try {
+    await deleteFromDb(db, ids);
+  } catch (error) {
+    throw rollback(previous, "remove artwork from", error);
+  } finally {
+    db.close();
   }
 }
 
