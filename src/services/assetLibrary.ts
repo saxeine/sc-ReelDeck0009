@@ -185,6 +185,7 @@ export async function addLibraryAssets(items: NewLibraryAsset[]): Promise<Librar
   const db = await openDatabase();
   if (!db) {
     persistenceAvailable = false;
+    notify();
     return created;
   }
   try {
@@ -218,6 +219,7 @@ export async function updateLibraryAsset(
   const db = await openDatabase();
   if (!db) {
     persistenceAvailable = false;
+    notify();
     return;
   }
   try {
@@ -239,6 +241,7 @@ export async function removeLibraryAssets(ids: string[]): Promise<void> {
   const db = await openDatabase();
   if (!db) {
     persistenceAvailable = false;
+    notify();
     return;
   }
   try {

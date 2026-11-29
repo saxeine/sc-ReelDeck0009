@@ -193,6 +193,7 @@ export async function createChoreoTemplate(input: NewChoreoShowTemplate): Promis
   const db = await openDatabase();
   if (!db) {
     persistenceAvailable = false;
+    notify();
     return created;
   }
   try {
@@ -237,6 +238,7 @@ export async function updateChoreoTemplate(
   const db = await openDatabase();
   if (!db) {
     persistenceAvailable = false;
+    notify();
     return updated;
   }
   try {
@@ -258,6 +260,7 @@ export async function removeChoreoTemplate(id: string): Promise<void> {
   const db = await openDatabase();
   if (!db) {
     persistenceAvailable = false;
+    notify();
     return;
   }
   try {
