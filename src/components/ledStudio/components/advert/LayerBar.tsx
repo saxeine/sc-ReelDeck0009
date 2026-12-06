@@ -1,4 +1,4 @@
-import { Activity, Clapperboard, Footprints, Layers, Pause, Play, RotateCcw, Sparkles, Square, Zap } from 'lucide-react';
+import { Activity, Footprints, Pause, Play, RotateCcw, Sparkles, Square, Zap } from 'lucide-react';
 import type { SeqBehavior } from '../../types';
 import type { AdvertEngine } from '../../engine/useAdvertEngine';
 import { cn } from '../../utils/cn';
@@ -11,32 +11,13 @@ const BEHAVIOURS: Array<{ id: SeqBehavior; label: string; icon: React.ElementTyp
   { id: 'pulse', label: 'Pulse', icon: Activity },
 ];
 
-const TONE: Record<string, string> = {
-  standby: 'border-[#3c4538] bg-black/40 text-[#93a08c]',
-  air: 'border-led-lime/60 bg-led-lime/15 text-led-lime shadow-[0_0_18px_rgba(203,243,107,0.25)]',
-  paused: 'border-amber-400/60 bg-amber-400/15 text-amber-300',
-  done: 'border-cyan-400/60 bg-cyan-400/15 text-cyan-300',
-};
-
 /**
  * The "run on command" strip — the physical wall stays on main content until
  * the advert layer is commanded to take over.
  */
 export function LayerBar({ engine }: { engine: AdvertEngine }) {
-  const tone = engine.statusLabel.tone;
-
   return (
     <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-[#262d24] bg-[#0f1310]/70">
-      <span
-        className={cn(
-          'flex items-center gap-1.5 px-2 py-[3px] rounded border text-[8px] font-mono font-black uppercase tracking-[0.16em]',
-          TONE[tone]
-        )}
-      >
-        <Layers className="w-2.5 h-2.5" />
-        L2 advert · {engine.statusLabel.label}
-      </span>
-
       <div className="flex items-center gap-1">
         <button
           type="button"
@@ -83,13 +64,7 @@ export function LayerBar({ engine }: { engine: AdvertEngine }) {
         </button>
       </div>
 
-      {engine.controllerMode === 'show' ? (
-        <span className="flex items-center gap-1.5 font-mono text-[9px] text-violet-200">
-          <Clapperboard className="h-3 w-3" />
-          {engine.choreography.currentCue?.name ?? 'No scene'} · {engine.choreography.bpm} BPM ·{' '}
-          {engine.choreography.timeScale.toFixed(2)}× · {engine.revealed.length} panels
-        </span>
-      ) : (
+      {engine.controllerMode === 'show' ? null : (
         <>
           <span className="font-mono text-[9px] text-[#8d9a86]">
             {engine.revealed.length}/{engine.path.length || 0} panels

@@ -20,11 +20,15 @@ export interface AppHeaderProps {
   submittedLabel?: string | null;
   /** Plain close — returns to the sequencer desk. */
   onCloseWall: () => void;
+  isControlCenterOpen?: boolean;
+  onToggleControlCenter?: () => void;
+  gridPanelCount?: number;
+  onConfigureGrid?: () => void;
 }
 
 export function AppHeader({
   engine,
-  main,
+  main: _main,
   sequencerOpen,
   poolOpen,
   onOpenSequencer,
@@ -36,6 +40,10 @@ export function AppHeader({
   submitting = false,
   submittedLabel,
   onCloseWall,
+  isControlCenterOpen = false,
+  onToggleControlCenter,
+  gridPanelCount,
+  onConfigureGrid,
 }: AppHeaderProps) {
   return (
     <header className="led-app-header relative z-30 h-14 shrink-0 flex items-center gap-3 px-4 border-b border-[#2c332a] bg-[#0b0e0b]/90 backdrop-blur">
@@ -45,7 +53,7 @@ export function AppHeader({
         </div>
         <div className="leading-tight hidden sm:block min-w-0">
           <h1 className="font-led-display font-bold text-[13px] text-white tracking-tight truncate">
-            Choreograph <span className="text-led-lime">LED Studio</span>
+            <span className="text-led-lime">LED Studio</span>
           </h1>
           <p className="text-[7.5px] font-mono text-[#7f8a7c] uppercase tracking-[0.22em] truncate">
             4×4 preview wall · sequenced advert layer
@@ -53,24 +61,35 @@ export function AppHeader({
         </div>
       </div>
 
-      {/* layer stack */}
-      <div className="hidden lg:flex items-center gap-1.5 ml-2">
-        <span className="flex items-center gap-1.5 px-2 py-1 rounded border border-[#3c4538] bg-[#131811] text-[8px] font-mono font-bold uppercase tracking-[0.14em] text-[#b6c2ae]">
-          <span className="w-1.5 h-1.5 rounded-full bg-led-lime animate-pulse" />
-          L1 main · {main.contentType === 'sample' ? 'sample campaign' : main.filename.slice(0, 16)}
-        </span>
-        <span
-          className={cn(
-            'flex items-center gap-1.5 px-2 py-1 rounded border text-[8px] font-mono font-bold uppercase tracking-[0.14em]',
-            engine.active
-              ? 'border-led-lime/60 bg-led-lime/15 text-led-lime'
-              : 'border-[#3c4538] bg-[#131811] text-[#93a08c]'
-          )}
-        >
-          <span className={cn('w-1.5 h-1.5 rounded-full', engine.active ? 'bg-led-lime animate-pulse' : 'bg-[#6f7a69]')} />
-          L2 advert · {engine.statusLabel.label}
-        </span>
-      </div>
+      {onToggleControlCenter ? (
+        <div className="flex items-center gap-1.5 ml-1">
+          <button
+            type="button"
+            onClick={onToggleControlCenter}
+            aria-expanded={isControlCenterOpen}
+            aria-label="Toggle control center"
+            className={cn(
+              "border rounded-[4px] py-[5px] px-[8px] tracking-[0.5px] text-[9px] font-bold cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-led-lime focus-visible:outline-offset-2",
+              isControlCenterOpen
+                ? "bg-[#252d22] border-[#9cc97d] text-[#d3edae]"
+                : "bg-[#161b18] border-[#2d3630] text-[#9aa69c] hover:border-[#9aac80] hover:text-[#d9e4c8]"
+            )}
+          >
+            ▦ &nbsp;4 × 4 Panels
+          </button>
+          {onConfigureGrid ? (
+            <button
+              type="button"
+              onClick={onConfigureGrid}
+              title="Open the front page panel grid configurator — the choreography resolves onto your configured panels"
+              aria-label="Configure the front page panel grid"
+              className="inline-flex items-center gap-1 rounded-[4px] border border-[#2d3630] bg-[#161b18] px-[8px] py-[5px] text-[8.5px] font-mono font-bold uppercase tracking-[0.14em] text-[#9aa69c] transition-colors hover:border-[#9aac80] hover:text-[#d9e4c8] cursor-pointer"
+            >
+              Grid{typeof gridPanelCount === "number" ? ` · ${gridPanelCount}` : ""}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* global transport */}
       <div className="flex items-center gap-1 ml-auto">

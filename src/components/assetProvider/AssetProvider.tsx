@@ -4,7 +4,6 @@ import { Btn } from "../ui";
 import { useAssetLibrary } from "../../hooks/useAssetLibrary";
 import {
   addLibraryAssets,
-  libraryPersistenceAvailable,
   removeLibraryAssets,
   updateLibraryAsset,
   type AssetOrigin,
@@ -58,12 +57,7 @@ export function AssetProvider({ onAddToDeck }: { onAddToDeck?: (assets: LibraryA
   const [filter, setFilter] = useState<OriginFilter>("all");
   const [selected, setSelected] = useState<string[]>([]);
   const [tagDraft, setTagDraft] = useState("");
-  const [storageError, setStorageError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-
-  const reportStorageError = (error: unknown) => {
-    setStorageError(error instanceof Error ? error.message : "The browser database rejected this change.");
-  };
 
   const visible = useMemo(() => filterAssets(assets, filter, query), [assets, filter, query]);
   const inspector = selected.length === 1 ? assets.find((asset) => asset.id === selected[0]) ?? null : null;
@@ -91,30 +85,19 @@ export function AssetProvider({ onAddToDeck }: { onAddToDeck?: (assets: LibraryA
         reader.onerror = () => resolve(null);
         reader.readAsDataURL(file);
       }));
-    Promise.all(reads)
-      .then((items) =>
-        addLibraryAssets(items.filter((item): item is NewLibraryAsset => item !== null)),
-      )
-      .then(() => setStorageError(null))
-      .catch(reportStorageError);
+    void Promise.all(reads).then((items) => addLibraryAssets(items.filter((item): item is NewLibraryAsset => item !== null)));
   };
 
   const deleteSelected = () => {
     if (!selected.length) return;
-    removeLibraryAssets(selected)
-      .then(() => {
-        setSelected([]);
-        setStorageError(null);
-      })
-      .catch(reportStorageError);
+    void removeLibraryAssets(selected);
+    setSelected([]);
   };
 
   const addTag = (asset: LibraryAsset, tag: string) => {
     const clean = tag.trim();
     if (!clean || asset.tags.includes(clean)) return;
-    updateLibraryAsset(asset.id, { tags: [...asset.tags, clean] })
-      .then(() => setStorageError(null))
-      .catch(reportStorageError);
+    void updateLibraryAsset(asset.id, { tags: [...asset.tags, clean] });
   };
 
   return (
@@ -140,21 +123,6 @@ export function AssetProvider({ onAddToDeck }: { onAddToDeck?: (assets: LibraryA
         <input ref={fileRef} type="file" accept="image/*" multiple className="hidden"
           onChange={(event) => { handleFiles(event.target.files); event.target.value = ""; }} />
       </div>
-
-      {storageError && (
-        <div role="alert" className="flex items-center gap-2 border-b border-danger/40 bg-danger/10 px-4 py-1.5 text-[10px] text-danger">
-          <Icon name="warn" size={12} />
-          <span className="min-w-0 flex-1 truncate">{storageError}</span>
-          <button type="button" aria-label="Dismiss storage error" onClick={() => setStorageError(null)} className="text-danger/80 hover:text-danger">
-            <Icon name="x" size={10} />
-          </button>
-        </div>
-      )}
-      {!libraryPersistenceAvailable() && (
-        <div className="border-b border-amber/30 bg-amber/10 px-4 py-1.5 text-[10px] text-amber">
-          Browser database unavailable — library changes last for this session only.
-        </div>
-      )}
 
       <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-ink-900/40 px-4 py-2">
         {FILTERS.map((item) => (
@@ -223,7 +191,7 @@ export function AssetProvider({ onAddToDeck }: { onAddToDeck?: (assets: LibraryA
                         type="button"
                         aria-label={asset.favorite ? "Remove from favourites" : "Add to favourites"}
                         title={asset.favorite ? "Remove from favourites" : "Add to favourites"}
-                        onClick={(event) => { event.stopPropagation(); updateLibraryAsset(asset.id, { favorite: !asset.favorite }).catch(reportStorageError); }}
+                        onClick={(event) => { event.stopPropagation(); void updateLibraryAsset(asset.id, { favorite: !asset.favorite }); }}
                         className={`shrink-0 ${asset.favorite ? "text-amber" : "text-mute opacity-0 group-hover:opacity-100"}`}
                       >
                         <Icon name="spark" size={12} />
@@ -245,7 +213,7 @@ export function AssetProvider({ onAddToDeck }: { onAddToDeck?: (assets: LibraryA
                 key={inspector.id}
                 defaultValue={inspector.name}
                 aria-label="Asset name"
-                onBlur={(event) => { if (event.target.value.trim() && event.target.value !== inspector.name) updateLibraryAsset(inspector.id, { name: event.target.value }).catch(reportStorageError); }}
+                onBlur={(event) => { if (event.target.value.trim() && event.target.value !== inspector.name) void updateLibraryAsset(inspector.id, { name: event.target.value }); }}
                 onKeyDown={(event) => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); }}
                 className="h-7 rounded border border-line bg-ink-950 px-2 text-[11px] text-bone outline-none focus:border-amber"
               />
@@ -257,7 +225,7 @@ export function AssetProvider({ onAddToDeck }: { onAddToDeck?: (assets: LibraryA
                   <span key={tag} className="flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[9px] text-bone">
                     {tag}
                     <button type="button" aria-label={`Remove tag ${tag}`}
-                      onClick={() => { updateLibraryAsset(inspector.id, { tags: inspector.tags.filter((item) => item !== tag) }).catch(reportStorageError); }}
+                      onClick={() => void updateLibraryAsset(inspector.id, { tags: inspector.tags.filter((item) => item !== tag) })}
                       className="text-mute hover:text-bone">
                       <Icon name="x" size={9} />
                     </button>
@@ -276,7 +244,7 @@ export function AssetProvider({ onAddToDeck }: { onAddToDeck?: (assets: LibraryA
                 className="h-7 rounded border border-line bg-ink-950 px-2 text-[11px] text-bone outline-none focus:border-amber"
               />
             </div>
-            <Btn size="sm" icon="spark" onClick={() => { updateLibraryAsset(inspector.id, { favorite: !inspector.favorite }).catch(reportStorageError); }}>
+            <Btn size="sm" icon="spark" onClick={() => void updateLibraryAsset(inspector.id, { favorite: !inspector.favorite })}>
               {inspector.favorite ? "Unfavourite" : "Favourite"}
             </Btn>
             {onAddToDeck && <Btn size="sm" icon="plus" onClick={() => onAddToDeck([inspector])}>Add to board</Btn>}
@@ -285,7 +253,7 @@ export function AssetProvider({ onAddToDeck }: { onAddToDeck?: (assets: LibraryA
               {" · ADDED "}
               {new Date(inspector.createdAt).toLocaleDateString()}
             </div>
-            <Btn size="sm" variant="danger" icon="trash" onClick={() => { removeLibraryAssets([inspector.id]).then(() => setSelected([])).catch(reportStorageError); }}>
+            <Btn size="sm" variant="danger" icon="trash" onClick={() => { void removeLibraryAssets([inspector.id]); setSelected([]); }}>
               Delete asset
             </Btn>
           </aside>
@@ -299,11 +267,9 @@ export function AssetProvider({ onAddToDeck }: { onAddToDeck?: (assets: LibraryA
  * Consumer-side picker. The sequencer and the choreographer pull library
  * artwork through this dialog, so the provider feeds them on demand.
  */
-export function AssetPicker({ open, title = "Add from library", targetLabel, onClose, onSend }: {
+export function AssetPicker({ open, title = "Add from library", onClose, onSend }: {
   open: boolean;
   title?: string;
-  /** What the send button adds the picks to (e.g. "pool", "cast"). */
-  targetLabel?: string;
   onClose: () => void;
   onSend: (assets: LibraryAsset[]) => void;
 }) {
@@ -388,15 +354,9 @@ export function AssetPicker({ open, title = "Add from library", targetLabel, onC
               variant="solid"
               icon="plus"
               disabled={!picked.length}
-              onClick={() =>
-                onSend(
-                  picked
-                    .map((id) => assets.find((asset) => asset.id === id))
-                    .filter((asset): asset is LibraryAsset => Boolean(asset)),
-                )
-              }
+              onClick={() => onSend(assets.filter((asset) => picked.includes(asset.id)))}
             >
-              Add {picked.length || ""} to {targetLabel ?? (title.toLowerCase().includes("choreograph") ? "pool" : "sources")}
+              Add {picked.length || ""} to {title.toLowerCase().includes("choreograph") ? "pool" : "sources"}
             </Btn>
           </div>
         </div>

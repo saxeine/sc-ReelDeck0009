@@ -12,12 +12,6 @@ import {
   normalizeCastSlots,
 } from './choreography';
 import { parseChoreographyShow } from './showFile';
-import { useChoreoTemplates } from '../../../hooks/useChoreoTemplates';
-import {
-  createChoreoTemplate,
-  removeChoreoTemplate,
-  updateChoreoTemplate,
-} from '../../../services/choreoTemplates';
 
 interface ChoreographyOptions {
   pool: AdvertAsset[];
@@ -26,14 +20,6 @@ interface ChoreographyOptions {
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
-/** Detached copies so template snapshots never alias the live show state. */
-const cloneCues = (cues: ChoreoCue[]): ChoreoCue[] =>
-  cues.map((cue) => ({ ...cue, assetUrls: [...cue.assetUrls], castSlots: [...cue.castSlots] }));
-
-/** Comparable fingerprint of everything a template stores. */
-const showSignature = (cues: ChoreoCue[], bpm: number, timeScale: number, loop: boolean) =>
-  JSON.stringify({ cues, bpm, timeScale, loop });
 
 /**
  * Beat-accurate show state machine. Rendering is derived from cue + monotonic
@@ -71,28 +57,6 @@ export function useChoreography({ pool, cols, notify }: ChoreographyOptions) {
   playingRef.current = playing;
 
   const presets = useMemo(() => buildShowPresets(pool), [pool]);
-  const templates = useChoreoTemplates();
-  const [activeTemplateId, setActiveTemplateId] = useState('');
-  const activeTemplate = templates.find((template) => template.id === activeTemplateId) ?? null;
-  // Fingerprints are memoised: they serialise the whole show and this hook
-  // re-renders on every playback tick.
-  const showStateSignature = useMemo(
-    () => showSignature(cues, bpmState, timeScale, loop),
-    [cues, bpmState, timeScale, loop]
-  );
-  const activeTemplateSignature = useMemo(
-    () =>
-      activeTemplate
-        ? showSignature(
-            activeTemplate.cues,
-            activeTemplate.bpm,
-            activeTemplate.timeScale,
-            activeTemplate.loop
-          )
-        : '',
-    [activeTemplate]
-  );
-  const templateDirty = Boolean(activeTemplate) && showStateSignature !== activeTemplateSignature;
   const selectedCue = cues.find((cue) => cue.id === selectedCueId) ?? cues[0] ?? null;
   const currentCue = cues[cueIndex] ?? cues[0] ?? null;
   const canRun = cues.length > 0 && cues.some((cue) => cue.assetUrls.some(Boolean));
@@ -165,38 +129,6 @@ export function useChoreography({ pool, cols, notify }: ChoreographyOptions) {
       notify('Scene removed from the show', 'info');
     },
     [notify]
-  );
-
-  /** Move one cast member's start panel (drag on the wall or in the slot grid). */
-  const moveCast = useCallback(
-    (cueId: string, castIndex: number, slot: number) => {
-      const cue = cuesRef.current.find((item) => item.id === cueId);
-      if (!cue || castIndex < 0 || castIndex >= cue.castSlots.length) return;
-      const target = clamp(Math.round(slot), 1, cols * cols);
-      if (cue.castSlots[castIndex] === target) return;
-      const castSlots = [...cue.castSlots];
-      castSlots[castIndex] = target;
-      updateCue(cueId, { castSlots });
-    },
-    [cols, updateCue]
-  );
-
-  /** Reorder the cast (changes the numbering and default formation spread). */
-  const reorderCast = useCallback(
-    (cueId: string, from: number, to: number) => {
-      const cue = cuesRef.current.find((item) => item.id === cueId);
-      if (!cue) return;
-      const last = cue.assetUrls.length - 1;
-      if (from === to || from < 0 || to < 0 || from > last || to > last) return;
-      const assetUrls = [...cue.assetUrls];
-      const castSlots = [...cue.castSlots];
-      const [url] = assetUrls.splice(from, 1);
-      const [slot] = castSlots.splice(from, 1);
-      assetUrls.splice(to, 0, url);
-      castSlots.splice(to, 0, slot);
-      updateCue(cueId, { assetUrls, castSlots });
-    },
-    [updateCue]
   );
 
   const moveCue = useCallback((id: string, direction: -1 | 1) => {
@@ -359,8 +291,8 @@ export function useChoreography({ pool, cols, notify }: ChoreographyOptions) {
     return () => cancelAnimationFrame(raf);
   }, [active, playing, notify]);
 
-  /** Replace the show program and park the transport on the first scene. */
-  const applyProgram = useCallback(
+  /** Load a program that was already submitted to the front page. */
+  const loadShow = useCallback(
     (
       nextCues: ChoreoCue[],
       options?: { bpm?: number; timeScale?: number; loop?: boolean }
@@ -368,7 +300,7 @@ export function useChoreography({ pool, cols, notify }: ChoreographyOptions) {
       playingRef.current = false;
       cueIndexRef.current = 0;
       elapsedRef.current = 0;
-      setCues(cloneCues(nextCues));
+      setCues(nextCues);
       setSelectedCueId(nextCues[0]?.id ?? '');
       setCueIndex(0);
       setElapsedMs(0);
@@ -382,201 +314,27 @@ export function useChoreography({ pool, cols, notify }: ChoreographyOptions) {
     [setBpm, setTimeScale]
   );
 
-  /** Load a program that was already submitted to the front page. */
-  const loadShow = useCallback(
-    (
-      nextCues: ChoreoCue[],
-      options?: { bpm?: number; timeScale?: number; loop?: boolean }
-    ) => {
-      setActiveTemplateId('');
-      applyProgram(nextCues, options);
-    },
-    [applyProgram]
-  );
-
   const loadPreset = useCallback(
     (id: string) => {
       const preset = presets.find((item) => item.id === id);
       if (!preset) return;
-      setActiveTemplateId('');
-      applyProgram(preset.cues, {
-        bpm: preset.bpm ?? 120,
-        timeScale: preset.timeScale ?? 0.65,
-        loop: preset.loop ?? true,
-      });
+      playingRef.current = false;
+      cueIndexRef.current = 0;
+      elapsedRef.current = 0;
+      setActive(false);
+      setPlaying(false);
+      setComplete(false);
+      setCueIndex(0);
+      setElapsedMs(0);
+      setCues(preset.cues);
+      setSelectedCueId(preset.cues[0]?.id ?? '');
+      setLoop(preset.loop ?? true);
+      setTimeScale(preset.timeScale ?? 0.65);
+      setBpm(preset.bpm ?? 120);
       notify(`${preset.name} loaded — ${preset.cues.length} scenes ready`, 'success');
     },
-    [presets, notify, applyProgram]
+    [presets, notify, setBpm, setTimeScale]
   );
-
-  /* ---------------------------- show templates --------------------------- */
-
-  const snapshotShow = useCallback(
-    () => ({
-      cues: cloneCues(cuesRef.current),
-      bpm: bpmRef.current,
-      timeScale: timeScaleRef.current,
-      loop: loopRef.current,
-    }),
-    []
-  );
-
-  /** Keep repeated copies from colliding in the My templates list. */
-  const uniqueTemplateName = useCallback(
-    (base: string) => {
-      const taken = new Set(templates.map((template) => template.name.toLowerCase()));
-      if (!taken.has(base.toLowerCase())) return base;
-      let index = 2;
-      while (taken.has(`${base} ${index}`.toLowerCase())) index += 1;
-      return `${base} ${index}`;
-    },
-    [templates]
-  );
-
-  /** Save the whole current show — scenes, images, behaviours, clock — as a template. */
-  const saveTemplate = useCallback(
-    async (name: string, description = '') => {
-      const trimmed = name.trim();
-      if (!trimmed) {
-        notify('Name the template first', 'error');
-        return null;
-      }
-      try {
-        const created = await createChoreoTemplate({
-          name: uniqueTemplateName(trimmed),
-          description,
-          ...snapshotShow(),
-        });
-        setActiveTemplateId(created.id);
-        notify(`Saved “${created.name}” — ${created.cues.length} scenes`, 'success');
-        return created;
-      } catch (error) {
-        notify(error instanceof Error ? error.message : 'Could not save the show template', 'error');
-        return null;
-      }
-    },
-    [uniqueTemplateName, snapshotShow, notify]
-  );
-
-  /** Replace a saved template's program with the current show. */
-  const overwriteTemplate = useCallback(
-    async (id: string) => {
-      try {
-        const updated = await updateChoreoTemplate(id, snapshotShow());
-        if (!updated) {
-          notify('That template no longer exists', 'error');
-          return;
-        }
-        setActiveTemplateId(updated.id);
-        notify(`“${updated.name}” saved with the current show`, 'success');
-      } catch (error) {
-        notify(error instanceof Error ? error.message : 'Could not update the show template', 'error');
-      }
-    },
-    [snapshotShow, notify]
-  );
-
-  const renameTemplate = useCallback(
-    async (id: string, name: string, description: string) => {
-      try {
-        const updated = await updateChoreoTemplate(id, { name, description });
-        if (!updated) {
-          notify('That template no longer exists', 'error');
-          return false;
-        }
-        notify(`Template renamed to “${updated.name}”`, 'success');
-        return true;
-      } catch (error) {
-        notify(error instanceof Error ? error.message : 'Could not rename the show template', 'error');
-        return false;
-      }
-    },
-    [notify]
-  );
-
-  const deleteTemplate = useCallback(
-    async (id: string) => {
-      const target = templates.find((template) => template.id === id);
-      try {
-        await removeChoreoTemplate(id);
-      } catch (error) {
-        notify(error instanceof Error ? error.message : 'Could not delete the show template', 'error');
-        return false;
-      }
-      if (activeTemplateId === id) setActiveTemplateId('');
-      notify(target ? `“${target.name}” removed from My templates` : 'Template removed', 'info');
-      return true;
-    },
-    [templates, activeTemplateId, notify]
-  );
-
-  const loadTemplate = useCallback(
-    (id: string) => {
-      const template = templates.find((item) => item.id === id);
-      if (!template) return;
-      applyProgram(template.cues, {
-        bpm: template.bpm,
-        timeScale: template.timeScale,
-        loop: template.loop,
-      });
-      setActiveTemplateId(template.id);
-      notify(`“${template.name}” loaded — ${template.cues.length} scenes ready`, 'success');
-    },
-    [templates, applyProgram, notify]
-  );
-
-  /** Turn a built-in show into an editable template with the same scenes. */
-  const editPresetAsTemplate = useCallback(
-    async (presetId: string) => {
-      const preset = presets.find((item) => item.id === presetId);
-      if (!preset) return;
-      const cues = cloneCues(preset.cues);
-      applyProgram(cues, {
-        bpm: preset.bpm ?? 120,
-        timeScale: preset.timeScale ?? 0.65,
-        loop: preset.loop ?? true,
-      });
-      try {
-        const created = await createChoreoTemplate({
-          name: uniqueTemplateName(`${preset.name} copy`),
-          description: preset.description,
-          cues,
-          bpm: preset.bpm ?? 120,
-          timeScale: preset.timeScale ?? 0.65,
-          loop: preset.loop ?? true,
-        });
-        setActiveTemplateId(created.id);
-        notify(
-          `“${preset.name}” copied — swap images and behaviours, then Save changes`,
-          'success'
-        );
-      } catch (error) {
-        notify(error instanceof Error ? error.message : 'Could not copy the show template', 'error');
-      }
-    },
-    [presets, applyProgram, uniqueTemplateName, notify]
-  );
-
-  /** Start a fresh show instead of loading or copying a template. */
-  const newShow = useCallback(
-    (cast?: string[]) => {
-      const urls = cast?.filter(Boolean).length
-        ? cast.filter(Boolean)
-        : pool.map((asset) => asset.url).filter(Boolean).slice(0, 4);
-      const first = createChoreoCue(urls, { name: 'Scene 1' });
-      applyProgram([first], { bpm: 120, timeScale: 0.65, loop: true });
-      setPreviewProgress(0.28);
-      setActiveTemplateId('');
-      notify(
-        urls.length
-          ? 'New show started — tweak this scene or add more'
-          : 'New show started — cast artwork in the first scene',
-        'success'
-      );
-    },
-    [pool, applyProgram, notify]
-  );
-
 
   const exportShow = useCallback(() => {
     const payload = {
@@ -603,14 +361,25 @@ export function useChoreography({ pool, cols, notify }: ChoreographyOptions) {
       try {
         const parsed = parseChoreographyShow(raw);
         const next = parsed.cues;
-        setActiveTemplateId('');
-        applyProgram(next, { bpm: parsed.bpm, timeScale: parsed.timeScale, loop: parsed.loop });
+        playingRef.current = false;
+        cueIndexRef.current = 0;
+        elapsedRef.current = 0;
+        setCues(next);
+        setBpm(parsed.bpm);
+        setTimeScale(parsed.timeScale);
+        setLoop(parsed.loop);
+        setSelectedCueId(next[0].id);
+        setCueIndex(0);
+        setElapsedMs(0);
+        setComplete(false);
+        setActive(false);
+        setPlaying(false);
         notify(`Imported ${next.length} choreography scene${next.length === 1 ? '' : 's'}`, 'success');
       } catch {
         notify('This is not a valid Gridline choreography file', 'error');
       }
     },
-    [notify, applyProgram]
+    [notify, setBpm, setTimeScale]
   );
 
   const frame = useMemo(
@@ -667,19 +436,6 @@ export function useChoreography({ pool, cols, notify }: ChoreographyOptions) {
     playheadMs,
     statusLabel,
     presets,
-    templates,
-    activeTemplate,
-    activeTemplateId,
-    templateDirty,
-    saveTemplate,
-    overwriteTemplate,
-    renameTemplate,
-    deleteTemplate,
-    loadTemplate,
-    editPresetAsTemplate,
-    newShow,
-    moveCast,
-    reorderCast,
     setBpm,
     setTimeScale,
     setLoop,

@@ -44,7 +44,7 @@ export function AdShopSequencer({ animation, sources, boxImages, onAddSource, on
   return <StudioDialog title="Route Sequencer">
     <div className="as-sequencer-shell">
       <header className="as-sequencer-header">
-        <div><span>ADSHOP / CONTROL DECK</span><h2>Route sequencer</h2></div>
+        <div><h2>Route sequencer</h2></div>
         <div className="as-sequencer-actions">
           <button type="button" onClick={animation.toggleRoute}>
             {animation.sequence.playing && !animation.sequence.bypassed ? "Pause sequence" : "Play sequence"}
@@ -55,7 +55,7 @@ export function AdShopSequencer({ animation, sources, boxImages, onAddSource, on
           <button type="button" onClick={onClose} aria-label="Close Route sequencer">Close</button>
         </div>
       </header>
-      <p className="as-sequencer-notice" role="status">{message}</p>
+      {message && <span className="as-sr-only" role="status" aria-live="polite">{message}</span>}
       <div className="as-sequencer-body">
         <SequencerPanel totalSlots={16} sources={sources} boxImages={boxImages} gridRegions={animation.regions}
           state={animation.sequence} setState={animation.setSequence} onActiveSlotsChange={animation.onActiveSlotsChange}

@@ -438,6 +438,10 @@ export const LedStudioApp = forwardRef<LedStudioAppHandle, LedStudioAppProps>(fu
         submitting={submitting}
         submittedLabel={submittedLabel}
         onCloseWall={onClose}
+        isControlCenterOpen={isControlCenterOpen}
+        onToggleControlCenter={() => setIsControlCenterOpen((prev) => !prev)}
+        gridPanelCount={gridRegionCount}
+        onConfigureGrid={onOpenGridConfigurator}
       />
 
       {submitError ? (
@@ -481,11 +485,7 @@ export const LedStudioApp = forwardRef<LedStudioAppHandle, LedStudioAppProps>(fu
                     contentType={state.contentType}
                     mediaElement={mediaElement}
                     resetSignal={resetSignal}
-                    isControlCenterOpen={isControlCenterOpen}
-                    onToggleControlCenter={() => setIsControlCenterOpen((prev) => !prev)}
                     onShowToast={(message) => notify(message, "info")}
-                    gridPanelCount={gridRegionCount}
-                    onConfigureGrid={onOpenGridConfigurator}
                     regions={gridRegions}
                     mediaUrl={mediaUrl}
                     layerBar={<LayerBar engine={engine} />}
